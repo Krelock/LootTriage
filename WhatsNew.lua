@@ -7,6 +7,14 @@ local ipairs = ipairs
 -- Newest version first; one without a version uses the .toc's. An item is
 -- { name (in gold), what it does }, or a line.
 local WHATS_NEW = {
+    { version = "1.2.2",
+        { "Changes", {
+            "With Baganator, gray items are junk again, as with Baganator's own Poor quality, and the items LootTriage highlights are added to them. Before, Baganator's Junk category was empty when you weren't looting.",
+        } },
+        { "Fixes", {
+            "Sorting with Baganator could keep moving the same items back and forth while LootTriage had items highlighted.",
+        } },
+    },
     { version = "1.2.1",
         { "New", {
             { "Baganator junk (nothing to set).", "With Baganator, the items LootTriage highlights are its junk: Baganator's Junk category, junk search and junk coin follow the highlights. Raise Junk's priority in Baganator's categories to put them first. Baganator switches to LootTriage's junk by itself; pick another one in Baganator's settings to go back to gray items." },

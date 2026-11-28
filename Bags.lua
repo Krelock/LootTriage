@@ -430,14 +430,22 @@ local function ApplyPreview()
     end
 end
 
--- Baganator: LootTriage as its junk plugin, so its Junk category, junk search
--- and junk coin follow the highlights. Baganator asks per slot while it lays out
--- the bags; when the highlighted slots change it's asked to look again.
+-- Baganator: LootTriage as its junk plugin. Junk is every gray item worth
+-- something (Baganator's own rule) and every highlighted item. Baganator asks per
+-- slot while it lays out or sorts the bags; when the highlighted slots change
+-- it's asked to look again.
 local baganatorAPI
 local toldBaganator = {} -- [slotKey] = true: highlighted when Baganator last looked
+local bagsChanged = false -- the bags changed since the last scan
+local Rebuild
 
 local function IsBaganatorJunk(bag, slot)
-    return entryBySlot[SlotKey(bag, slot)] ~= nil
+    -- Baganator's sort asks again right after each move, maybe before the
+    -- queued rebuild: scan now, or a moved item's old slot still counts.
+    if bagsChanged then Rebuild() end
+    if entryBySlot[SlotKey(bag, slot)] then return true end
+    local info = GetContainerItemInfo(bag, slot)
+    return info ~= nil and info.quality == 0 and not info.hasNoValue
 end
 
 TellBaganator = function()
@@ -486,9 +494,14 @@ local function ApplyHighlights()
     TellBaganator()
 end
 
-local function Rebuild()
+Rebuild = function()
+    bagsChanged = false
     ScanBags()
     ApplyHighlights()
+end
+
+local function NoteBagsChanged()
+    bagsChanged = true
 end
 
 -- Many bag events can come in one frame: one rebuild, on the next frame.
@@ -532,4 +545,4 @@ ns.GOLD_R, ns.GOLD_G, ns.GOLD_B, ns.PREVIEW_SECONDS = GOLD_R, GOLD_G, GOLD_B, PR
 ns.CollectContainerFrames, ns.HookContainerFrames, ns.ForEachBagButton = CollectContainerFrames, HookContainerFrames, ForEachBagButton
 ns.BagsOpen, ns.OtherBagsInUse, ns.PairValid, ns.SetKeep, ns.ButtonSlot = BagsOpen, OtherBagsInUse, PairValid, SetKeep, ButtonSlot
 ns.StartPreview, ns.ApplyHighlights, ns.Rebuild, ns.QueueRebuild = StartPreview, ApplyHighlights, Rebuild, QueueRebuild
-ns.HookBaganator = HookBaganator
+ns.HookBaganator, ns.NoteBagsChanged = HookBaganator, NoteBagsChanged

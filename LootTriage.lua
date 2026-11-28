@@ -647,6 +647,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     if event == "BAG_UPDATE" or event == "ITEM_LOCK_CHANGED" then
         ns.NoteBagChange()
     elseif event == "BAG_UPDATE_DELAYED" then
+        ns.NoteBagsChanged()
         if ns.BagsOpen() then ns.QueueRebuild() end
         if loot.open then ns.QueueRefreshLoot() end
     elseif event == "LOOT_OPENED" then
