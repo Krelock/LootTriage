@@ -317,6 +317,7 @@ local KIND_MARKS = {
     ["bind-on-equip gear"] = "Mobile-CombatIcon",
     ["bag or quiver"] = "worldquest-icon-leatherworking",
     ["ammo"] = "Mobile-CombatIcon",
+    ["Waylaid crate"] = "Mobile-TreasureIcon",
 }
 local itemMarks = {}  -- [bag button] = texture
 

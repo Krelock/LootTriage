@@ -60,6 +60,7 @@ local defaults = {
     keepBoEGear = false,    -- bind-on-equip gear not bound yet
     keepBags = true,        -- bags and quivers
     keepAmmo = true,        -- arrows and bullets
+    keepWaylaidCrates = false, -- WoW Forever's Waylaid crates
     keepQuestItems = true,  -- items for quests in your log
     keepUnstartedQuestItems = false, -- items for quests not picked up yet
     keepRepeatableQuestItems = false,
@@ -106,6 +107,15 @@ local TOOL_ITEMS = {
     [11145] = true, -- Runed Truesilver Rod
     [16207] = true, -- Runed Arcanite Rod
 }
+
+-- WoW Forever's Waylaid crates: a vendor pays nothing for them, so they count
+-- as worth nothing, whatever their quality.
+local WAYLAID_CRATES = {}
+if not IS_RETAIL then
+    WAYLAID_CRATES[248549] = true -- Waylaid Crate, before its label is read
+    for id = 248682, 248699 do WAYLAID_CRATES[id] = true end
+    for id = 248702, 248713 do WAYLAID_CRATES[id] = true end
+end
 
 -- Item classes (Enum.ItemClass) and subclasses.
 local CLASS_CONSUMABLE = 0
@@ -294,6 +304,8 @@ local function CanUseGear(classID, subclassID)
 end
 
 local function IsProtected(itemID, classID, subclassID, isCraftingReagent, bindType, isBound)
+    -- Labeled crates count as crafting reagents to the game.
+    if WAYLAID_CRATES[itemID] then return db.keepWaylaidCrates and "Waylaid crate" or nil end
     if db.keepReagents and (isCraftingReagent or classID == CLASS_REAGENT or classID == CLASS_TRADEGOODS)
             and (not db.reagentsMyProfessions or UsedByYourProfessions(classID, subclassID)) then
         return "crafting material"
@@ -446,7 +458,8 @@ end
 -- a leftover quest item.
 local function KeptReason(bag, slot, info)
     local itemID, quality = info.itemID, info.quality
-    if not itemID or not quality or quality > db.maxQuality or db.keep[itemID] then return true end
+    local crate = WAYLAID_CRATES[itemID]
+    if not itemID or not quality or (quality > db.maxQuality and not crate) or db.keep[itemID] then return true end
 
     local quest = GetContainerItemQuestInfo(bag, slot)
     local leftover = db.leftoverQuestItems and ns.IsLeftover(itemID, quest)
@@ -462,10 +475,11 @@ local function KeptReason(bag, slot, info)
     if ns.NeededForQuest(itemID, name) then return true end
     if quality > 0 then
         -- Whites and up without a vendor price are special (hearthstone, keys).
-        if info.hasNoValue or sellPrice == 0 then return "can't be sold" end
+        if (info.hasNoValue or sellPrice == 0) and not crate then return "can't be sold" end
         local kind = IsProtected(itemID, classID, subclassID, isCraftingReagent, bindType, info.isBound)
         if kind then return kind end
     end
+    if crate then return nil, 0, classID end
     if classID == CLASS_WEAPON or classID == CLASS_ARMOR then
         local InEquipmentSet = C_Container.GetContainerItemEquipmentSetInfo
         if InEquipmentSet and InEquipmentSet(bag, slot) then return "in an equipment set" end
@@ -499,7 +513,7 @@ local function EvaluateSlot(bag, slot)
     local e = entryPool[n]
     if e then entryPool[n] = nil else e = {} end
     local count = info.stackCount or 1
-    local worth, auction = ItemWorth(info.hyperlink, sellPrice, info.isBound or quality == 0)
+    local worth, auction = ItemWorth(info.hyperlink, sellPrice, info.isBound or quality == 0 or WAYLAID_CRATES[itemID])
     e.bag, e.slot, e.itemID, e.quality = bag, slot, itemID, quality
     e.value, e.count, e.link, e.auction = worth * count, count, info.hyperlink, auction
     return e
@@ -536,10 +550,15 @@ local function ScanBags()
         entryPool[#entryPool + 1] = candidates[i]
         candidates[i] = nil
     end
-    for _, bag in ipairs(NormalBags()) do
-        for slot = 1, GetContainerNumSlots(bag) do
-            local e = EvaluateSlot(bag, slot)
-            if e then candidates[#candidates + 1] = e end
+    local bags = NormalBags()
+    for i = 1, #bags + 1 do
+        -- The reagent bag's slot too: its items go by the same settings.
+        local bag = bags[i] or (REAGENT_BAG and REAGENT_BAG > LAST_BAG and REAGENT_BAG)
+        if bag then
+            for slot = 1, GetContainerNumSlots(bag) do
+                local e = EvaluateSlot(bag, slot)
+                if e then candidates[#candidates + 1] = e end
+            end
         end
     end
     visualReady = false

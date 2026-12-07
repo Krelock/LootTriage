@@ -123,6 +123,8 @@ local SETTINGS = {
         tip = "Mining Pick, Blacksmith Hammer, Skinning Knife, fishing poles, enchanting rods, Flint and Tinder, etc." },
     { kind = "checkbox", key = "keepRecipes", name = "Recipes",
         tip = "Recipes, patterns, plans, formulas and schematics." },
+    { kind = "checkbox", key = "keepWaylaidCrates", name = "Waylaid crates", forever = true,
+        tip = "Waylaid crates, read or not. A vendor pays nothing for them, so when this is off they're suggested first." },
     { header = "Bags and ammo" },
     { kind = "checkbox", key = "keepBags", name = "Bags and quivers",
         tip = "Bags, profession bags, quivers and ammo pouches." },

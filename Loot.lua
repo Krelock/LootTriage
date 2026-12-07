@@ -14,13 +14,13 @@ local PickupContainerItem = C_Container.PickupContainerItem
 local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local After = C_Timer.After
 local GetTime = GetTime
-local ipairs, pairs, wipe = ipairs, pairs, wipe
+local ipairs, pairs, wipe, select = ipairs, pairs, wipe, select
 local sort, huge = table.sort, math.huge
 local LOOT_SLOT_ITEM = (Enum.LootSlotType and Enum.LootSlotType.Item) or 1
 local GetItemFamily = (C_Item and C_Item.GetItemFamily) or GetItemFamily
 local band = bit and bit.band
 
-local SHOW_OFF, LAST_BAG, LAST_ANY_BAG = ns.SHOW_OFF, ns.LAST_BAG, ns.LAST_ANY_BAG
+local SHOW_OFF, LAST_BAG, LAST_ANY_BAG, REAGENT_BAG = ns.SHOW_OFF, ns.LAST_BAG, ns.LAST_ANY_BAG, ns.REAGENT_BAG
 local events, loot, lootPairs, candidates = ns.events, ns.loot, ns.lootPairs, ns.candidates
 local SlotKey, FreeSlots, ItemIDFromLink, ScanBags = ns.SlotKey, ns.FreeSlots, ns.ItemIDFromLink, ns.ScanBags
 local WaitForItemInfo, ExactSellPrice, ItemWorth = ns.WaitForItemInfo, ns.ExactSellPrice, ns.ItemWorth
@@ -120,6 +120,34 @@ local function ByLootValue(a, b)
     return a.lootValue > b.lootValue
 end
 
+-- Whether loot can go in the reagent bag's slot once an item there is deleted:
+-- a profession bag there takes its own kind of item, a reagent bag crafting
+-- reagents.
+local function FitsReagentBag(lootSlot)
+    if not REAGENT_BAG or REAGENT_BAG <= LAST_BAG or GetContainerNumSlots(REAGENT_BAG) == 0 then return false end
+    local itemID = ItemIDFromLink(GetLootSlotLink(lootSlot))
+    if not itemID then return false end
+    local _, family = GetContainerNumFreeSlots(REAGENT_BAG)
+    if (family or 0) ~= 0 then
+        local itemFamily = GetItemFamily and GetItemFamily(itemID) or 0
+        return band ~= nil and band(itemFamily, family) ~= 0
+    end
+    return select(17, GetItemInfo(itemID)) and true or false
+end
+
+-- The cheapest bag item to delete for this loot that isn't in `used`. One in
+-- the reagent bag's slot only when the loot can go there.
+local function NextForLoot(lootSlot, used)
+    local fitsReagentBag
+    for _, e in ipairs(candidates) do
+        if not used[SlotKey(e.bag, e.slot)] then
+            if e.bag <= LAST_BAG then return e end
+            if fitsReagentBag == nil then fitsReagentBag = FitsReagentBag(lootSlot) end
+            if fitsReagentBag then return e end
+        end
+    end
+end
+
 -- worth: the loot is worth more than the bag item it replaces (a coin).
 local function AssignPair(pair, e)
     pair.bag, pair.slot, pair.itemID, pair.count = e.bag, e.slot, e.itemID, e.count
@@ -159,17 +187,23 @@ local function StartLootSession()
     for i = #lootItems, n + 1, -1 do lootItems[i] = nil end
     sort(lootItems, ByLootValue)
 
+    wipe(usedSlots)
+    local rank = 0
     for i, pair in ipairs(lootItems) do
         pair.fits = nil
         if i <= free then
             pair.bag, pair.rank, pair.worth = nil, nil, true
+            lootPairs[pair.lootSlot] = pair
         else
-            local e = candidates[i - free]
-            if not e then break end
-            pair.rank = i - free
-            AssignPair(pair, e)
+            local e = NextForLoot(pair.lootSlot, usedSlots)
+            if e then
+                rank = rank + 1
+                pair.rank = rank
+                AssignPair(pair, e)
+                usedSlots[SlotKey(e.bag, e.slot)] = true
+                lootPairs[pair.lootSlot] = pair
+            end
         end
-        lootPairs[pair.lootSlot] = pair
     end
 end
 
@@ -191,17 +225,8 @@ local function RepairLootPairs()
 
     ScanBags()
     sort(brokenPairs, ByLootValue)
-    local nextCandidate = 1
     for _, pair in ipairs(brokenPairs) do
-        local found
-        while nextCandidate <= #candidates do
-            local e = candidates[nextCandidate]
-            nextCandidate = nextCandidate + 1
-            if not usedSlots[SlotKey(e.bag, e.slot)] then
-                found = e
-                break
-            end
-        end
+        local found = NextForLoot(pair.lootSlot, usedSlots)
         if found then
             if not pair.rank then
                 -- Its free slot was used up: numbered after the others.

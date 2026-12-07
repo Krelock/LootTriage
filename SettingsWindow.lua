@@ -281,7 +281,7 @@ end
 local function Build()
     window = New("Frame", UIParent, "ButtonFrameTemplate")
     window:Hide()
-    window:SetSize(760 + LIST, 460)
+    window:SetSize(760 + LIST, 490)
     window:SetPoint("CENTER", 0, 20)
     window:SetFrameStrata("DIALOG")
     window:SetToplevel(true)
