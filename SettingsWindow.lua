@@ -196,7 +196,7 @@ local function BuildRows(page)
             page.column = page.columns[row.column]
         elseif row.header then
             page.column[#page.column + 1] = Header(page, row.header)
-        elseif not (row.forever and ns.IS_RETAIL) then
+        else
             local part = MAKE[row.kind](page, row)
             part.row = row
             page.column[#page.column + 1] = part
@@ -297,8 +297,8 @@ local function Build()
     window:SetPortraitToAsset(logo)
     -- The logo in the frame's own bronze ring, filling its hole, in place of the
     -- portrait (whose round mask sits off the ring's middle). Under the ring, as the
-    -- portrait is.
-    local corner = window.NineSlice and window.NineSlice.TopLeftCorner
+    -- portrait is. Classic Era's and Mists' ring is other art: there the portrait stays.
+    local corner = (ns.IS_RETAIL or ns.IS_FOREVER) and window.NineSlice and window.NineSlice.TopLeftCorner
     if corner then
         local size = corner:GetWidth()
         if not (size and size > 0) then size = 95 end

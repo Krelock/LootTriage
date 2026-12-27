@@ -7,6 +7,20 @@ local ipairs = ipairs
 -- Newest version first; one without a version uses the .toc's. An item is
 -- { name (in gold), what it does }, or a line.
 local WHATS_NEW = {
+    { version = "1.3.0",
+        { "New", {
+            { "Classic Era and Mists of Pandaria Classic.", "LootTriage now runs on both, with the same highlights, loot coins, delete button and settings window. There's no Sorting page, as those games' bags have no sort button." },
+            { "On Classic Era:", "potions, food, bandages and scrolls share one Consumables checkbox, as the game doesn't tell them apart." },
+            { "On Mists:", "quest items are kept for the quests in your log. Quests you haven't picked up yet aren't known there, and Other quest items keeps its items for as long as it's on." },
+            { "Other quest items (on by default).", "Quest items a vendor would buy, like Shredder Operating Manual pages, are never suggested for deletion while you still need them. Once you finish or abandon their quest, they can be. On the Quests page." },
+        } },
+        { "Changes", {
+            "Items for quests not picked up yet are no longer kept for a quest you abandoned, until you take it again.",
+        } },
+        { "Fixes", {
+            "Shredder Operating Manual pages, Green Hills of Stranglethorn pages and other quest items without the quest border were suggested for deletion.",
+        } },
+    },
     { version = "1.2.4",
         { "Changes", {
             "Items in the reagent bag are now suggested for deletion too, like Waylaid crates, by the same Never highlight settings. While looting with full bags, they're only paired with loot that can go in that bag, like cloth or ore.",

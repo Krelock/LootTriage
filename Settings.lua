@@ -9,7 +9,8 @@ local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local ipairs, pairs, next = ipairs, pairs, next
 local min = math.min
 
-local IS_RETAIL, defaults, KEEP_CLICKS, KEEP_CLICK_OFF = ns.IS_RETAIL, ns.defaults, ns.KEEP_CLICKS, ns.KEEP_CLICK_OFF
+local IS_RETAIL, IS_ERA, IS_FOREVER, IS_MISTS = ns.IS_RETAIL, ns.IS_ERA, ns.IS_FOREVER, ns.IS_MISTS
+local defaults, KEEP_CLICKS, KEEP_CLICK_OFF = ns.defaults, ns.KEEP_CLICKS, ns.KEEP_CLICK_OFF
 local SHOW_OFF, SHOW_LOOTING, SHOW_NEARLY_FULL, SHOW_ALWAYS = ns.SHOW_OFF, ns.SHOW_LOOTING, ns.SHOW_NEARLY_FULL, ns.SHOW_ALWAYS
 local SORT_OFF, SORT_BOTTOM_RIGHT, SORT_TOP_LEFT = ns.SORT_OFF, ns.SORT_BOTTOM_RIGHT, ns.SORT_TOP_LEFT
 local MARK_OFF, MARK_QUESTS, MARK_ALL = ns.MARK_OFF, ns.MARK_QUESTS, ns.MARK_ALL
@@ -24,7 +25,8 @@ local OnOptionsChanged, ShowWhatsNew = ns.OnOptionsChanged, ns.ShowWhatsNew
 -- section, { column = 2 } the window's right column. A row has kind, key,
 -- name and tip; a slider min, max and format(value) for the text beside it; a
 -- dropdown choices(), its { value, name } pairs; a button text and onClick.
--- forever: not on Retail. needsPrice: grayed out without a price addon.
+-- hidden: not in this game (a page takes its settings with it). needsPrice: grayed
+-- out without a price addon.
 
 -- Dropdown choices: names[first] to names[last].
 local function Choices(names, first, last)
@@ -62,10 +64,14 @@ end
 local GONE_FOR_GOOD = "\n\n" .. RED_FONT_COLOR:WrapTextInColorCode("Deleting can't be undone: the item can't be bought back from a vendor.")
 local NEEDS_PRICE_ADDON = "Needs Auctionator, TradeSkillMaster, AuctionMaster or Blackthornes Tradeskills. Install one to use this."
 
+local LATER_QUESTS = IS_RETAIL or IS_MISTS          -- no list of quests not picked up yet
+local CAN_SORT = C_Container.SortBags ~= nil         -- Classic Era's and Mists' bags have no sort button
+
 local SETTINGS = {
     { header = "Highlights" },
     { kind = "dropdown", key = "highlightMode", name = "Show highlights", choices = Choices(SHOW_NAMES, SHOW_OFF, SHOW_ALWAYS),
-        tip = "When to highlight items in your bags. While looting with full bags, your bags show what to delete for each loot item. Loot coins and sorting work in every mode." },
+        tip = "When to highlight items in your bags. While looting with full bags, your bags show what to delete for each loot item. "
+            .. (CAN_SORT and "Loot coins and sorting work in every mode." or "Loot coins work in every mode.") },
     { kind = "slider", key = "count", name = "Items to highlight", min = 1, max = 20,
         tip = "How many of your cheapest items get highlighted when not looting. Only used with \"When bags are nearly full\" and \"Always\"." },
     { kind = "button", name = "Preview highlights", text = "Test", onClick = StartPreview,
@@ -96,16 +102,18 @@ local SETTINGS = {
 
     { page = "Never highlight" },
     { header = "Consumables" },
-    { kind = "checkbox", key = "keepPotions", name = "Potions and elixirs",
+    { kind = "checkbox", key = "keepPotions", name = "Potions and elixirs", hidden = IS_ERA,
         tip = "Potions, elixirs and flasks." },
-    { kind = "checkbox", key = "keepFood", name = "Food and drink",
+    { kind = "checkbox", key = "keepFood", name = "Food and drink", hidden = IS_ERA,
         tip = "Food and drink, buff food too." },
-    { kind = "checkbox", key = "keepBandages", name = "Bandages",
+    { kind = "checkbox", key = "keepBandages", name = "Bandages", hidden = IS_ERA,
         tip = "Linen Bandage and the other first aid bandages." },
-    { kind = "checkbox", key = "keepScrolls", name = "Scrolls",
+    { kind = "checkbox", key = "keepScrolls", name = "Scrolls", hidden = IS_ERA,
         tip = "Scroll of Stamina, Scroll of Intellect and the other scrolls." },
-    { kind = "checkbox", key = "keepConsumables", name = "Other consumables",
-        tip = "Every other consumable: sharpening stones, weightstones, oils, explosives and the like." },
+    { kind = "checkbox", key = "keepConsumables", name = IS_ERA and "Consumables" or "Other consumables",
+        -- (Classic Era has one kind for all of them.)
+        tip = IS_ERA and "Potions, food, drink, bandages, scrolls and every other consumable."
+            or "Every other consumable: sharpening stones, weightstones, oils, explosives and the like." },
     { header = "Gear" },
     { kind = "checkbox", key = "keepUsableGear", name = "Gear you can use",
         tip = "Weapons and armor your class can wear or wield, whatever their level." },
@@ -115,7 +123,7 @@ local SETTINGS = {
     { header = "Crafting" },
     { kind = "checkbox", key = "keepReagents", name = "Crafting reagents",
         tip = "Cloth, herbs, ore, leather and other crafting materials." },
-    { kind = "checkbox", key = "reagentsMyProfessions", name = "Only for your professions", forever = true,
+    { kind = "checkbox", key = "reagentsMyProfessions", name = "Only for your professions", hidden = not IS_FOREVER,
         tip = "With Crafting reagents on, only keep materials your professions use, like cloth for tailoring or herbs for alchemy." },
     { kind = "checkbox", key = "keepSpellReagents", name = "Spell reagents",
         tip = "Rune of Teleportation, Light Feather, Flash Powder, Symbol of Divinity and other items spells use up." },
@@ -123,7 +131,7 @@ local SETTINGS = {
         tip = "Mining Pick, Blacksmith Hammer, Skinning Knife, fishing poles, enchanting rods, Flint and Tinder, etc." },
     { kind = "checkbox", key = "keepRecipes", name = "Recipes",
         tip = "Recipes, patterns, plans, formulas and schematics." },
-    { kind = "checkbox", key = "keepWaylaidCrates", name = "Waylaid crates", forever = true,
+    { kind = "checkbox", key = "keepWaylaidCrates", name = "Waylaid crates", hidden = not IS_FOREVER,
         tip = "Waylaid crates, read or not. A vendor pays nothing for them, so when this is off they're suggested first." },
     { header = "Bags and ammo" },
     { kind = "checkbox", key = "keepBags", name = "Bags and quivers",
@@ -131,25 +139,27 @@ local SETTINGS = {
     { kind = "checkbox", key = "keepAmmo", name = "Arrows and bullets",
         tip = "Arrows and bullets for your ranged weapon." },
 
-    -- The list of quests not picked up yet is only used on WoW Forever.
     { page = "Quests" },
     { header = "Kept" },
     { kind = "checkbox", key = "keepQuestItems", name = "Items for quests in your log",
         tip = "Items the quests in your quest log ask you to bring." },
-    { kind = "checkbox", key = "keepUnstartedQuestItems", name = "Items for quests not picked up yet", forever = true,
+    { kind = "checkbox", key = "keepUnstartedQuestItems", name = "Items for quests not picked up yet", hidden = LATER_QUESTS,
         tip = "Items quests you haven't done yet will ask for, for your race and class. Kept until you've done those quests." },
-    { kind = "slider", key = "questLevelsAbove", name = "Quest levels above yours", min = 0, max = 60, forever = true,
+    { kind = "slider", key = "questLevelsAbove", name = "Quest levels above yours", min = 0, max = 60, hidden = LATER_QUESTS,
         tip = "Items for quests not picked up yet are only kept when you can pick up the quest within this many levels of yours. 60 keeps them for every quest." },
-    { kind = "checkbox", key = "skipGrayQuests", name = "Skip low-level quests", forever = true,
+    { kind = "checkbox", key = "skipGrayQuests", name = "Skip low-level quests", hidden = LATER_QUESTS,
         tip = "Items for quests not picked up yet aren't kept once the quest is gray for you (too low to give experience)." },
-    { kind = "checkbox", key = "keepRepeatableQuestItems", name = "Items for repeatable quests",
+    { kind = "checkbox", key = "keepRepeatableQuestItems", name = "Items for repeatable quests", hidden = IS_MISTS,
         tip = "Items for quests you can do again and again, like reputation and Darkmoon Faire turn-ins." },
+    { kind = "checkbox", key = "keepQuestClass", name = "Other quest items", hidden = IS_RETAIL,
+        tip = IS_MISTS and "Quest items a vendor would buy. LootTriage can't tell when you're done with them here, so they're kept while this is on."
+            or "Quest items a vendor would buy, like Shredder Operating Manual pages. Once you finish or abandon their quest, they can be suggested for deletion." },
     { column = 2 },
     { header = "Other" },
     { kind = "checkbox", key = "leftoverQuestItems", name = "Leftover quest items",
         tip = "Quest items you don't need anymore, because you've done their quests, can be suggested for deletion. They're usually ones a vendor won't buy." },
 
-    { page = "Sorting" },
+    { page = "Sorting", hidden = not CAN_SORT },
     { kind = "dropdown", key = "sortCorner", name = "Junk after sorting", choices = Choices(SORT_NAMES, SORT_OFF, SORT_TOP_LEFT),
         tip = "After you hit sort, your junk gets moved to the bottom right, cheapest in the last slot. Top left puts it in the top left instead, cheapest in the first slot." },
     { kind = "checkbox", key = "closeGaps", name = "Close gaps after sorting",
@@ -166,6 +176,16 @@ local SETTINGS = {
         tip = "How much of each auction price the auction house keeps.",
         format = function(value) return ("%d%%"):format(value) end },
 }
+
+-- Without what this game doesn't have.
+do
+    local shown, pageHidden = {}, false
+    for _, row in ipairs(SETTINGS) do
+        if row.page then pageHidden = row.hidden end
+        if not (pageHidden or row.hidden) then shown[#shown + 1] = row end
+    end
+    SETTINGS = shown
+end
 
 -- A row's tooltip (tip, or what tip() gives); without a price addon, a red line
 -- says what it needs.
@@ -241,7 +261,7 @@ local function AddRows(main, layout, pages)
             Page(row.page)
         elseif row.header then
             Header(row.header)
-        elseif row.kind and not (row.forever and IS_RETAIL) then
+        elseif row.kind then
             local tip = RowTip(row)
             if row.kind == "checkbox" then
                 initializer = Settings.CreateCheckbox(category, Setting(row.key, row.name), tip)

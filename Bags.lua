@@ -19,7 +19,7 @@ local SHOW_OFF, SHOW_NEARLY_FULL, SHOW_ALWAYS, NEARLY_FULL_SLOTS = ns.SHOW_OFF, 
 local loot, lootPairs, candidates = ns.loot, ns.lootPairs, ns.candidates
 local SlotKey, NormalBags, FreeSlots = ns.SlotKey, ns.NormalBags, ns.FreeSlots
 local WaitForItemInfo, ScanBags = ns.WaitForItemInfo, ns.ScanBags
-local NeededForQuest, IsProtected = ns.NeededForQuest, ns.IsProtected
+local NeededForQuest, IsProtected, ItemClass = ns.NeededForQuest, ns.IsProtected, ns.ItemClass
 local MARK_OFF, MARK_ALL = ns.MARK_OFF, ns.MARK_ALL
 
 local rankBySlot = {}  -- [slotKey] = the number shown
@@ -153,6 +153,8 @@ end
 
 if ContainerFrameItemButtonMixin and ContainerFrameItemButtonMixin.OnLoad then
     hooksecurefunc(ContainerFrameItemButtonMixin, "OnLoad", OnBagButtonCreated)
+elseif ContainerFrameItemButton_OnLoad then -- Classic Era and Mists
+    hooksecurefunc("ContainerFrameItemButton_OnLoad", OnBagButtonCreated)
 end
 
 -- Opening the bags (key bindings, the bag bar, vendors) shows a bag addon's window.
@@ -166,7 +168,9 @@ end
 -- The bag and slot a bag addon's button shows, if it's your bags' and shows that
 -- item (bag addons also use the buttons for other characters and guild banks).
 local function AddonButtonSlot(button)
-    local slot, bag = button:GetID(), button:GetBagID()
+    local slot, parent = button:GetID(), button:GetParent()
+    local bag
+    if button.GetBagID then bag = button:GetBagID() else bag = parent and parent:GetID() end
     if not slot or slot < 1 or not bag or bag < 0 or bag > LAST_ANY_BAG then return end
     local icon = button.icon
     local shown = type(icon) == "table" and icon.GetTexture and icon:GetTexture()
@@ -322,7 +326,7 @@ local KIND_MARKS = {
 local itemMarks = {}  -- [bag button] = texture
 
 -- The atlas a bag item is marked with, or nil.
-local function MarkAtlas(bag, slot, itemID, isBound)
+local function MarkAtlas(bag, slot, itemID, isBound, quality)
     local quest = GetContainerItemQuestInfo(bag, slot)
     if quest and (quest.isQuestItem or quest.questID) then return end
     local name, _, _, _, _, _, _, _, _, _, _, classID, subclassID, bindType, _, _, isCraftingReagent = GetItemInfo(itemID)
@@ -330,14 +334,16 @@ local function MarkAtlas(bag, slot, itemID, isBound)
         WaitForItemInfo(itemID)
         return
     end
+    classID, subclassID = ItemClass(itemID, classID, subclassID)
     if bindType ~= 4 and NeededForQuest(itemID, name) then return "QuestNormal" end
+    if quality and quality > 0 and ns.QuestClassItem(itemID, classID) == "kept" then return "QuestNormal" end
     if ns.db.markItems == MARK_ALL then
         return KIND_MARKS[IsProtected(itemID, classID, subclassID, isCraftingReagent, bindType, isBound)]
     end
 end
 
 local function UpdateItemMark(button, bag, slot, info)
-    local atlas = MarkAtlas(bag, slot, info.itemID, info.isBound)
+    local atlas = MarkAtlas(bag, slot, info.itemID, info.isBound, info.quality)
     if not atlas then return end
     local mark = itemMarks[button]
     if not mark then
@@ -526,6 +532,7 @@ local function HookContainerFrames()
             hooksecurefunc(frame, "UpdateItems", QueueRebuild)
         end
     end
+    if ContainerFrame_Update then hooksecurefunc("ContainerFrame_Update", QueueRebuild) end -- Classic Era and Mists
 end
 
 local function EndPreview()

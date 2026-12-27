@@ -1,9 +1,10 @@
-## Interface: 16001, 120100, 120105
+## Interface: 11509, 16001, 50504, 120100, 120105
 ## Title: LootTriage
 ## Notes: Looting with full bags? Shows which loot is worth taking and which items to delete.
 ## Author: Krelock
-## Version: 1.2.4
+## Version: 1.3.0
 ## SavedVariables: LootTriageDB
+## SavedVariablesPerCharacter: LootTriageCharDB
 ## OptionalDeps: Auctionator, TradeSkillMaster, AuctionMaster, Blackthornes_TS, Baganator
 ## IconTexture: Interface\Icons\INV_Misc_Bag_08
 ## Category: Inventory

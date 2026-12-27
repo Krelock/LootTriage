@@ -283,17 +283,22 @@ local function ForEachRow(rows, fn)
     end
 end
 
--- fn(row) for each row of the loot window: Blizzard's scroll list, older
--- clients' numbered buttons, Plumber's or XLoot's rows.
+-- Classic Era's and Mists' loot window: numbered buttons, a page at a time.
+local function ForEachNumberedButton(fn)
+    for i = 1, (LOOTFRAME_NUMBUTTONS or 4) do
+        local button = _G["LootButton" .. i]
+        if button and button:IsShown() then fn(button) end
+    end
+end
+
+-- fn(row) for each row of the loot window: Blizzard's scroll list or numbered
+-- buttons, Plumber's or XLoot's rows.
 local function ForEachLootButton(fn)
     if LootFrame:IsShown() then
         if LootFrame.ScrollBox and LootFrame.ScrollBox.ForEachFrame then
             LootFrame.ScrollBox:ForEachFrame(fn)
         else
-            for i = 1, (LOOTFRAME_NUMBUTTONS or 4) do
-                local button = _G["LootButton" .. i]
-                if button and button:IsShown() then fn(button) end
-            end
+            ForEachNumberedButton(fn)
         end
     end
     ForEachRow(PlumberRows(), fn)
@@ -408,13 +413,19 @@ local function OnDeleteClick(button)
 end
 
 -- Blizzard's red delete button (character select's), a little smaller than
--- the close button, in the title bar's empty left corner.
+-- the close button, in the title bar's empty left corner. Classic Era's and Mists'
+-- loot window has its portrait there: beside the close button.
 local function CreateDeleteButton()
     local button = CreateFrame("Button") -- no parent: see GetOverlay in Bags.lua
     button:SetParent(LootFrame)
     button:SetSize(20, 20)
-    button:SetPoint("TOPLEFT", LootFrame, "TOPLEFT", 6, -1)
-    if LootFrame.ClosePanelButton then button:SetFrameLevel(LootFrame.ClosePanelButton:GetFrameLevel()) end
+    local close = LootFrame.ClosePanelButton or LootFrame.CloseButton
+    if close and not LootFrame.ScrollBox then
+        button:SetPoint("RIGHT", close, "LEFT", 4, 0)
+    else
+        button:SetPoint("TOPLEFT", LootFrame, "TOPLEFT", 6, -1)
+    end
+    if close then button:SetFrameLevel(close:GetFrameLevel()) end
     button:SetNormalAtlas("128-RedButton-Delete")
     button:SetPushedAtlas("128-RedButton-Delete-Highlight")
     button:SetDisabledAtlas("128-RedButton-Delete-Disabled")
@@ -446,7 +457,7 @@ local lastClickSlot, lastClickTime = nil, 0
 
 local function OnLootItemPreClick(item)
     if not ns.db.doubleClickLoot or IsModifiedClick() or FreeSlots() > 0 then return end
-    local lootSlot = LootSlotOf(item:GetParent())
+    local lootSlot = LootSlotOf(LootFrame.ScrollBox and item:GetParent() or item)
     local pair = loot.session and lootSlot and lootPairs[lootSlot]
     if not (pair and pair.worth and pair.rank and PairValid(pair)) then return end
     local now = GetTime()
@@ -459,11 +470,16 @@ end
 local function OnLootRowInitialized(_, button)
     if not ns.db then return end
     UpdateLootMark(button)
-    local item = button.Item
+    local item = button.Item or not LootFrame.ScrollBox and button -- (a numbered button is the item itself)
     if item and not hookedLootItems[item] then
         hookedLootItems[item] = true
         item:HookScript("PreClick", OnLootItemPreClick)
     end
+end
+
+-- The numbered buttons were filled in: the window opened or turned a page.
+local function OnLootButtonsUpdated()
+    ForEachNumberedButton(function(button) OnLootRowInitialized(nil, button) end)
 end
 
 -- Plumber lays out its rows each time it fills them (the loot opening, a
@@ -489,7 +505,14 @@ local function HookLootRows()
         hooksecurefunc(XLootFrame, "Update", OnXLootUpdate)
         xlootHooked = true
     end
-    if lootRowsHooked or not LootFrame or not LootFrame.ScrollBox then return end
+    if lootRowsHooked or not LootFrame then return end
+    if not LootFrame.ScrollBox then
+        if LootFrame_Update then
+            hooksecurefunc("LootFrame_Update", OnLootButtonsUpdated)
+            lootRowsHooked = true
+        end
+        return
+    end
     if ScrollUtil and ScrollUtil.AddInitializedFrameCallback then
         ScrollUtil.AddInitializedFrameCallback(LootFrame.ScrollBox, OnLootRowInitialized, events, false)
         lootRowsHooked = true

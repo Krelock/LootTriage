@@ -39,8 +39,13 @@ local SORT_OFF, SORT_BOTTOM_RIGHT, SORT_TOP_LEFT = 0, 1, 2
 local MARK_OFF, MARK_QUESTS, MARK_ALL = 0, 1, 2
 
 
--- Retail's interface numbers have six digits (120100), WoW Forever's five (16001).
-local IS_RETAIL = (select(4, GetBuildInfo()) or 0) >= 100000
+-- The game, by its interface number: Classic Era 11509, WoW Forever 16001, Mists
+-- of Pandaria Classic 50504, Retail 120100.
+local INTERFACE = select(4, GetBuildInfo()) or 0
+local IS_RETAIL = INTERFACE >= 100000
+local IS_ERA = INTERFACE < 16000
+local IS_FOREVER = not IS_ERA and INTERFACE < 20000
+local IS_MISTS = not (IS_RETAIL or IS_ERA or IS_FOREVER)
 
 local defaults = {
     highlightMode = SHOW_LOOTING, -- when bag items are highlighted
@@ -64,6 +69,7 @@ local defaults = {
     keepQuestItems = true,  -- items for quests in your log
     keepUnstartedQuestItems = false, -- items for quests not picked up yet
     keepRepeatableQuestItems = false,
+    keepQuestClass = true,  -- quest items a vendor buys, until their quests are over
     leftoverQuestItems = false, -- quest items whose quests are all done can be suggested
     markItems = 0,          -- marks on kept bag items (MARK_*)
     skipGrayQuests = false,
@@ -107,11 +113,15 @@ local TOOL_ITEMS = {
     [11145] = true, -- Runed Truesilver Rod
     [16207] = true, -- Runed Arcanite Rod
 }
+if IS_MISTS then
+    -- The later enchanting rods, Jeweler's Kit and Virtuoso Inking Set.
+    for _, id in ipairs({ 22461, 22462, 22463, 44452, 52723, 20815, 39505 }) do TOOL_ITEMS[id] = true end
+end
 
 -- WoW Forever's Waylaid crates: a vendor pays nothing for them, so they count
 -- as worth nothing, whatever their quality.
 local WAYLAID_CRATES = {}
-if not IS_RETAIL then
+if IS_FOREVER then
     WAYLAID_CRATES[248549] = true -- Waylaid Crate, before its label is read
     for id = 248682, 248699 do WAYLAID_CRATES[id] = true end
     for id = 248702, 248713 do WAYLAID_CRATES[id] = true end
@@ -121,17 +131,54 @@ end
 local CLASS_CONSUMABLE = 0
 local CLASS_CONTAINER = 1
 local CLASS_WEAPON = 2
+local CLASS_GEM = 3
 local CLASS_ARMOR = 4
 local CLASS_REAGENT = 5
 local CLASS_PROJECTILE = 6
 local CLASS_TRADEGOODS = 7
 local CLASS_RECIPE = 9
 local CLASS_QUIVER = 11
+local CLASS_QUEST = 12
 local CLASS_MISC = 15
+local CLASS_GLYPH = 16
 local CLASS_PROFESSION = 19
 local SUBCLASS_FISHING_POLE = 20
 local SUBCLASS_MISC_REAGENT = 1 -- spell reagents
 local BIND_ON_EQUIP = 2
+local BIND_QUEST = 4
+
+-- Classic Era files some items under another type than what they are: quest items,
+-- spell reagents and materials. Here they count as what they are.
+local eraClasses = {}
+if IS_ERA then
+    local function CountAs(class, subclass, items)
+        local kind = { class = class, subclass = subclass }
+        for _, id in ipairs(items) do eraClasses[id] = kind end
+    end
+    CountAs(CLASS_QUEST, 0, {
+        732, 1274, 2798, 3164, 3340, 4582, 5117, 5134, 8483, 9327, 9443, 11018, 11040, 11404, 11407, 11885, 13890, 18945, 21939,
+        2725, 2728, 2730, 2732, 2734, 2735, 2738, 2740, 2742, 2744, 2745, 2748, 2749, 2750, 2751, -- Green Hills of Stranglethorn
+        16645, 16646, 16647, 16648, 16649, 16650, 16651, 16652, 16653, 16654, 16655, 16656, -- Shredder Operating Manual
+        20518, 20526, 20527, 20528, 20531, 20532, 20533, 20535, 20540, 20542, 20543, 20544, -- Twilight's Hammer scrolls
+        20541, 20545, 20552, 20676, 20677, 20678, 20679, -- Decoded Twilight Text
+        221359, 221360, 221361, 221545, 221547, -- Season of Discovery
+    })
+    CountAs(CLASS_MISC, SUBCLASS_MISC_REAGENT, {
+        2895, 2896, 2927, 2928, 2930, 5024, 5140, 5172, 5173, 5517, 5518, 5565, 5654, 8147, 8148, 8923, 8924, 16583,
+        17019, 17020, 17021, 17024, 17026, 17027, 17028, 17029, 17031, 17032, 17033, 17034, 17035, 17036, 17037, 17038,
+        17056, 17057, 17058, 21177,
+    })
+    CountAs(CLASS_TRADEGOODS, 0, { -- scales, clams and the like
+        4589, 5523, 5524, 7286, 7287, 7392, 7973, 8154, 8165, 15408, 15412, 15414, 15415, 15416, 20381, 20498, 20500, 20501,
+    })
+    CountAs(CLASS_CONSUMABLE, 0, { 19296, 19297, 19298, 21713 }) -- Darkmoon prizes, Elune's Candle
+end
+
+local function ItemClass(itemID, classID, subclassID)
+    local kind = eraClasses[itemID]
+    if kind then return kind.class, kind.subclass end
+    return classID, subclassID
+end
 
 -- Consumables' subclasses: the kind each is kept as, and its setting.
 local CONSUMABLE_KINDS = {
@@ -178,9 +225,14 @@ local GEAR = {
     WARLOCK = { armor = Set(1), weapon = Set(7, 10, 15, 19) },
     DRUID = { armor = Set(1, 2, 8), weapon = Set(4, 5, 10, 13, 15) },
 }
+if IS_MISTS then
+    GEAR.ROGUE.weapon[0], GEAR.DRUID.weapon[6] = true, true -- axes, polearms
+end
 
 local LAST_BAG = NUM_BAG_SLOTS or 4
-local REAGENT_BAG = Enum.BagIndex and Enum.BagIndex.ReagentBag
+-- Classic Era and Mists list a reagent bag too, but have none, and their bank bags
+-- start at its number.
+local REAGENT_BAG = (IS_RETAIL or IS_FOREVER) and Enum.BagIndex and Enum.BagIndex.ReagentBag or nil
 local LAST_ANY_BAG = (REAGENT_BAG and REAGENT_BAG > LAST_BAG) and REAGENT_BAG or LAST_BAG
 local RequestLoadItemData = C_Item and C_Item.RequestLoadItemDataByID
 
@@ -270,9 +322,10 @@ end
 
 -- Whether a crafting material is one your professions use (by its kind: cloth
 -- for tailoring and first aid, herbs for alchemy...). Materials of no one
--- profession count for any. Retail's professions are other ones: all count.
+-- profession count for any. Only on WoW Forever: Classic Era has one kind for all
+-- materials, and later games have other professions.
 local function UsedByYourProfessions(classID, subclassID)
-    if IS_RETAIL then return true end
+    if not IS_FOREVER then return true end
     professions = professions or ReadProfessions()
     local skills = classID == CLASS_TRADEGOODS and MATERIAL_SKILLS[subclassID] or CRAFTING_SKILLS
     for _, skill in ipairs(skills) do
@@ -309,6 +362,10 @@ local function IsProtected(itemID, classID, subclassID, isCraftingReagent, bindT
     if db.keepReagents and (isCraftingReagent or classID == CLASS_REAGENT or classID == CLASS_TRADEGOODS)
             and (not db.reagentsMyProfessions or UsedByYourProfessions(classID, subclassID)) then
         return "crafting material"
+    end
+    if IS_MISTS then
+        if db.keepReagents and classID == CLASS_GEM then return "crafting material" end
+        if db.keepConsumables and classID == CLASS_GLYPH then return "consumable" end
     end
     if db.keepSpellReagents and classID == CLASS_MISC and subclassID == SUBCLASS_MISC_REAGENT then return "spell reagent" end
     if db.keepTools and (TOOL_ITEMS[itemID] or classID == CLASS_PROFESSION
@@ -452,10 +509,34 @@ local function ItemWorth(link, sellPrice, vendorOnly)
     return sellPrice, false
 end
 
+-- Whether a bag slot's gear is in an equipment set. Mists can't say so for a slot:
+-- the slots are read from the sets, once a scan.
+local setSlots, setsRead = {}, false
+
+local function ReadSetSlots()
+    setsRead = true
+    wipe(setSlots)
+    local Unpack = EquipmentManager_UnpackLocation
+    if not (IS_MISTS and C_EquipmentSet and Unpack) then return end
+    for _, setID in ipairs(C_EquipmentSet.GetEquipmentSetIDs()) do
+        for _, location in pairs(C_EquipmentSet.GetItemLocations(setID) or {}) do
+            local _, _, bags, slot, bag = Unpack(location) -- (a bank bag's number is never one you carry)
+            if bags then setSlots[SlotKey(bag, slot)] = true end
+        end
+    end
+end
+
+local function InEquipmentSet(bag, slot)
+    local Ask = C_Container.GetContainerItemEquipmentSetInfo
+    if Ask then return Ask(bag, slot) end
+    if not setsRead then ReadSetSlots() end
+    return setSlots[SlotKey(bag, slot)] == true
+end
+
 -- Why a bag item is kept: a reason for its tooltip, or true when its own
 -- tooltip line says why (kept by a click, a quest) or there's nothing to say.
--- Nil when it can be suggested, then its vendor price, class and whether it's
--- a leftover quest item.
+-- Nil when it can be suggested, then its vendor price, class, and "leftover" or
+-- "over" for a quest item you don't need anymore.
 local function KeptReason(bag, slot, info)
     local itemID, quality = info.itemID, info.quality
     local crate = WAYLAID_CRATES[itemID]
@@ -471,29 +552,35 @@ local function KeptReason(bag, slot, info)
         WaitForItemInfo(itemID)
         return true
     end
-    if leftover then return nil, sellPrice, classID, true end
+    classID, subclassID = ItemClass(itemID, classID, subclassID)
+    if leftover then return nil, sellPrice, classID, "leftover" end
+    -- Classic Era's bags don't show quest items, so there the item itself is asked too.
+    if IS_ERA and bindType == BIND_QUEST then return true end
     if ns.NeededForQuest(itemID, name) then return true end
+    local questItem
     if quality > 0 then
         -- Whites and up without a vendor price are special (hearthstone, keys).
         if (info.hasNoValue or sellPrice == 0) and not crate then return "can't be sold" end
+        questItem = ns.QuestClassItem(itemID, classID)
+        if questItem == "kept" then return "quest item" end
         local kind = IsProtected(itemID, classID, subclassID, isCraftingReagent, bindType, info.isBound)
         if kind then return kind end
     end
     if crate then return nil, 0, classID end
     if classID == CLASS_WEAPON or classID == CLASS_ARMOR then
-        local InEquipmentSet = C_Container.GetContainerItemEquipmentSetInfo
-        if InEquipmentSet and InEquipmentSet(bag, slot) then return "in an equipment set" end
+        if InEquipmentSet(bag, slot) then return "in an equipment set" end
     end
-    return nil, sellPrice, classID
+    return nil, sellPrice, classID, questItem
 end
 
--- For the tooltip: why a bag item is kept, or "leftover" for a leftover quest item.
+-- For the tooltip: why a bag item is kept, or "leftover" or "over" for a quest
+-- item you don't need anymore.
 local function KeepReason(bag, slot)
     local info = GetContainerItemInfo(bag, slot)
     if not info then return end
     local reason, _, _, leftover = KeptReason(bag, slot, info)
     if type(reason) == "string" then return reason end
-    if reason == nil and leftover then return "leftover" end
+    if reason == nil then return leftover end
 end
 
 -- A bag slot's item as a candidate { bag, slot, itemID, quality, value, count,
@@ -550,6 +637,7 @@ local function ScanBags()
         entryPool[#entryPool + 1] = candidates[i]
         candidates[i] = nil
     end
+    setsRead = false
     local bags = NormalBags()
     for i = 1, #bags + 1 do
         -- The reagent bag's slot too: its items go by the same settings.
@@ -566,6 +654,7 @@ local function ScanBags()
 end
 
 -- For the other files.
+ns.IS_ERA, ns.IS_FOREVER, ns.IS_MISTS, ns.ItemClass, ns.CLASS_QUEST = IS_ERA, IS_FOREVER, IS_MISTS, ItemClass, CLASS_QUEST
 ns.IS_RETAIL, ns.defaults, ns.KEEP_CLICKS, ns.KEEP_CLICK_OFF = IS_RETAIL, defaults, KEEP_CLICKS, KEEP_CLICK_OFF
 ns.SHOW_OFF, ns.SHOW_LOOTING, ns.SHOW_NEARLY_FULL, ns.SHOW_ALWAYS = SHOW_OFF, SHOW_LOOTING, SHOW_NEARLY_FULL, SHOW_ALWAYS
 ns.MARK_OFF, ns.MARK_QUESTS, ns.MARK_ALL, ns.IsProtected = MARK_OFF, MARK_QUESTS, MARK_ALL, IsProtected
@@ -631,6 +720,10 @@ local function OnAddonLoaded()
     end
     db = LootTriageDB
     ns.db = db
+    LootTriageCharDB = LootTriageCharDB or {}
+    LootTriageCharDB.abandoned = LootTriageCharDB.abandoned or {}
+    LootTriageCharDB.quests = LootTriageCharDB.quests or {}
+    ns.charDB = LootTriageCharDB
 
     -- A saved price source that isn't installed now goes back to the first one.
     if not priceAPIs[db.priceSource] then db.priceSource = defaults.priceSource end
@@ -657,12 +750,17 @@ local function OnAddonLoaded()
     events:RegisterEvent("LOOT_SLOT_CHANGED")
     events:RegisterEvent("LOOT_CLOSED")
     events:RegisterEvent("QUEST_LOG_UPDATE")
+    if not IS_RETAIL then
+        events:RegisterEvent("QUEST_ACCEPTED")
+        events:RegisterEvent("QUEST_REMOVED")
+        events:RegisterEvent("QUEST_TURNED_IN")
+    end
     events:RegisterEvent("PLAYER_LEVEL_UP")
     events:RegisterEvent("SKILL_LINES_CHANGED")
 end
 
 events:RegisterEvent("ADDON_LOADED")
-events:SetScript("OnEvent", function(_, event, arg1)
+events:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "BAG_UPDATE" or event == "ITEM_LOCK_CHANGED" then
         ns.NoteBagChange()
     elseif event == "BAG_UPDATE_DELAYED" then
@@ -680,6 +778,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
         ns.OnLootClosed()
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_DATA_LOAD_RESULT" then
         ns.OnQuestLogUpdate(event)
+    elseif event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN" then
+        -- Classic Era and Mists give an accepted quest's place in the log first.
+        ns.OnQuestChanged(event, event == "QUEST_ACCEPTED" and arg2 or arg1)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         -- The price addon may have new prices.
         wipe(auctionCache)

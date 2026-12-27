@@ -8,7 +8,7 @@ local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local next = next
 
 local KEEP_CLICKS, SHOW_OFF, loot, lootPairs = ns.KEEP_CLICKS, ns.SHOW_OFF, ns.loot, ns.lootPairs
-local SlotKey, ValueText, NeededForQuest = ns.SlotKey, ns.ValueText, ns.NeededForQuest
+local SlotKey, ValueText, NeededForQuest, ItemIDFromLink = ns.SlotKey, ns.ValueText, ns.NeededForQuest, ns.ItemIDFromLink
 local overlays, hookedBagButtons, rankBySlot, entryBySlot = ns.overlays, ns.hookedBagButtons, ns.rankBySlot, ns.entryBySlot
 local OtherBagsInUse, PairValid, GOLD_R, GOLD_G, GOLD_B = ns.OtherBagsInUse, ns.PairValid, ns.GOLD_R, ns.GOLD_G, ns.GOLD_B
 local LootSlotOf, ButtonSlot, KeepReason = ns.LootSlotOf, ns.ButtonSlot, ns.KeepReason
@@ -102,6 +102,8 @@ local function AddTooltipLine(tooltip, data)
         local why = bag and KeepReason(bag, slot)
         if why == "leftover" then
             tooltip:AddLine("LootTriage: leftover quest item, its quests are done", GOLD_R, GOLD_G, GOLD_B)
+        elseif why == "over" then
+            tooltip:AddLine("LootTriage: quest item you don't need anymore, can be suggested for deletion", GOLD_R, GOLD_G, GOLD_B)
         elseif why then
             tooltip:AddLine(("LootTriage: %s, never suggested for deletion"):format(why), 0.6, 0.8, 1)
         end
@@ -132,6 +134,17 @@ end
 
 if TooltipDataProcessor and Enum.TooltipDataType then
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, AddTooltipLine)
+else
+    -- Classic Era and Mists: a script, which runs twice for a recipe (for what it makes too).
+    local data, added = {}, false
+    GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
+        local _, link = tooltip:GetItem()
+        data.id = ItemIDFromLink(link)
+        if added or not data.id then return end
+        added = true
+        AddTooltipLine(tooltip, data)
+    end)
+    GameTooltip:HookScript("OnTooltipCleared", function() added = false end)
 end
 
 ns.AddTooltipLine = AddTooltipLine
